@@ -395,7 +395,7 @@ public final class ShardingService {
             return null;
         }
         List<DeferredFireTimeEntry> fireTimes = parseRecordedFireTimes(deferred);
-        if (null == fireTimes) {
+        if (fireTimes.isEmpty()) {
             jobNodeStorage.removeJobNodeIfEquals(ShardingNode.DEFERRED, deferred);
             return null;
         }
@@ -430,7 +430,7 @@ public final class ShardingService {
     
     private boolean isRecordedForFire(final String recordedFireTime, final long scheduledFireTime) {
         List<DeferredFireTimeEntry> fireTimes = parseRecordedFireTimes(recordedFireTime);
-        if (null == fireTimes) {
+        if (fireTimes.isEmpty()) {
             return false;
         }
         long tolerance = getSameFireTimeToleranceMilliseconds();
@@ -449,7 +449,7 @@ public final class ShardingService {
     
     private List<DeferredFireTimeEntry> parseRecordedFireTimes(final String recordedValue) {
         if (null == recordedValue || recordedValue.isEmpty()) {
-            return null;
+            return Collections.emptyList();
         }
         String fireTimes = recordedValue.startsWith(COMMITTED_SHARDING_RESULT_PREFIX) ? recordedValue.substring(COMMITTED_SHARDING_RESULT_PREFIX.length()) : recordedValue;
         List<String> values = Splitter.on(DEFERRED_FIRE_TIME_SEPARATOR).splitToList(fireTimes);
@@ -464,15 +464,15 @@ public final class ShardingService {
                     long start = Long.parseLong(each.substring(0, rangeSeparatorIndex));
                     long end = Long.parseLong(each.substring(rangeSeparatorIndex + 1));
                     if (start > end) {
-                        return null;
+                        return Collections.emptyList();
                     }
                     result.add(new DeferredFireTimeEntry(start, end));
                 }
             }
         } catch (final NumberFormatException ignored) {
-            return null;
+            return Collections.emptyList();
         }
-        return result.isEmpty() ? null : result;
+        return result;
     }
     
     private String formatDeferredFireTimes(final List<DeferredFireTimeEntry> fireTimes) {
@@ -602,10 +602,10 @@ public final class ShardingService {
                     return false;
                 }
                 List<DeferredFireTimeEntry> recordedFireTimes = parseRecordedFireTimes(current);
-                if (null != recordedFireTimes && isRecordedForFire(current, scheduledFireTime)) {
+                if (!recordedFireTimes.isEmpty() && isRecordedForFire(current, scheduledFireTime)) {
                     return jobNodeStorage.isJobNodeExisted(ShardingNode.NECESSARY);
                 }
-                if (null != recordedFireTimes) {
+                if (!recordedFireTimes.isEmpty()) {
                     List<DeferredFireTimeEntry> newFireTimes = new ArrayList<>(recordedFireTimes);
                     newFireTimes.add(new DeferredFireTimeEntry(scheduledFireTime, scheduledFireTime));
                     newRecord = formatDeferredFireTimes(boundDeferredFireTimes(newFireTimes));
@@ -654,8 +654,34 @@ public final class ShardingService {
     }
     
     private void keepPreviousShardingResultForDeferredFire(final long scheduledFireTime) {
-        log.warn("Job '{}' keeps the previous sharding result for the fire of {}, as another job instance has already gone on with it. It is sharded at its next fire.",
-                jobName, scheduledFireTime);
+        boolean shardingStrategyWorked = false;
+        JobConfiguration jobConfig = loadJobConfigurationIfExisted();
+        if (null != jobConfig) {
+            shardingStrategyWorked = isShardingStrategyWorking(jobConfig);
+        }
+        keepPreviousShardingResultForDeferredFire(scheduledFireTime, shardingStrategyWorked);
+    }
+    
+    private void keepPreviousShardingResultForDeferredFire(final long scheduledFireTime, final boolean shardingStrategyWorked) {
+        log.warn("Job '{}' keeps the previous sharding result for the fire of {}, as another job instance has already gone on with it. It is sharded at its next fire.", jobName, scheduledFireTime);
+        if (shardingStrategyWorked) {
+            jobNodeStorage.removeJobNodeIfExisted(ShardingNode.FAILED);
+        }
+    }
+    
+    private boolean isShardingStrategyWorking(final JobConfiguration jobConfig) {
+        List<JobInstance> eligibleJobInstances = getEligibleJobInstances(instanceService.getAvailableJobInstances(), jobConfig.getLabel());
+        if (eligibleJobInstances.isEmpty()) {
+            return false;
+        }
+        try {
+            TypedSPILoader.getService(JobShardingStrategy.class, jobConfig.getJobShardingStrategyType()).sharding(eligibleJobInstances, jobName, jobConfig.getShardingTotalCount());
+            return true;
+            // CHECKSTYLE:OFF
+        } catch (final RuntimeException ignored) {
+            // CHECKSTYLE:ON
+            return false;
+        }
     }
     
     // Returns null if there is no job configuration, because it has been removed or because the registry center returned no data, as there is nothing to shard then.
@@ -684,7 +710,7 @@ public final class ShardingService {
             return null;
         }
         if (!tryCommitShardingResult(scheduledFireTime)) {
-            keepPreviousShardingResultForDeferredFire(scheduledFireTime);
+            keepPreviousShardingResultForDeferredFire(scheduledFireTime, true);
             return null;
         }
         // The commit is removed also when writing the result throws, so that the job instances which wait do not keep waiting for a result which is not written.
