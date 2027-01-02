@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.shardingsphere.elasticjob.api.JobConfiguration;
 import org.apache.shardingsphere.elasticjob.kernel.executor.ElasticJobExecutor;
 import org.apache.shardingsphere.elasticjob.kernel.infra.exception.JobSystemException;
+import org.apache.shardingsphere.elasticjob.kernel.internal.sharding.FireTimeTolerance;
 import org.apache.shardingsphere.elasticjob.test.util.ReflectionUtils;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,12 +83,14 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -274,7 +277,29 @@ class JobScheduleControllerTest {
         assertThat(actual.getJobKey(), is(jobKey));
         assertThat(actual.getKey(), not(TRIGGER_KEY));
         assertThat(actual.getMisfireInstruction(), is(Trigger.MISFIRE_INSTRUCTION_IGNORE_MISFIRE_POLICY));
+        assertFalse(actual.getJobDataMap().getBoolean(JobScheduleController.MANUAL_TRIGGERED_DATA_MAP_KEY));
         verify(scheduler).start();
+    }
+    
+    @Test
+    void assertTriggerJobPassesManualTriggeredToLiteJob() throws SchedulerException {
+        ElasticJobExecutor jobExecutor = mock(ElasticJobExecutor.class);
+        JobDetail realJobDetail = JobBuilder.newJob(LiteJob.class).withIdentity("test_job").build();
+        realJobDetail.getJobDataMap().put(JobScheduleController.JOB_EXECUTOR_DATA_MAP_KEY, jobExecutor);
+        Scheduler realScheduler = createRealScheduler();
+        JobScheduleController realJobScheduleController = new JobScheduleController(realScheduler, realJobDetail, "test_job_Trigger");
+        try {
+            realJobScheduleController.triggerJob(true);
+            verify(jobExecutor, timeout(10000L)).executeManually(anyLong(), eq(FireTimeTolerance.forManual()));
+            realJobScheduleController.triggerJob();
+            verify(jobExecutor, timeout(10000L)).executeWithScheduledFireTime(anyLong(), eq(FireTimeTolerance.forManual()));
+            realJobScheduleController.scheduleJob(JobConfiguration.newBuilder("test_job", 1).cron("0/1 * * * * ?").build());
+            verify(jobExecutor, timeout(10000L).atLeast(2)).executeWithScheduledFireTime(anyLong(), anyLong());
+            verify(jobExecutor, timeout(10000L)).executeWithScheduledFireTime(anyLong(), eq(FireTimeTolerance.forCron()));
+            verify(jobExecutor, times(1)).executeManually(anyLong(), anyLong());
+        } finally {
+            realScheduler.shutdown();
+        }
     }
     
     @Test

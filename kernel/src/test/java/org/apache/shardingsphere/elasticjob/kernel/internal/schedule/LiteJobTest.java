@@ -97,8 +97,19 @@ class LiteJobTest {
         when(context.getTrigger()).thenReturn(trigger);
         LiteJob liteJob = new LiteJob();
         liteJob.setJobExecutor(jobExecutor);
+        liteJob.setManualTriggered(true);
         liteJob.execute(context);
-        verify(jobExecutor).executeWithScheduledFireTime(123456789L, FireTimeTolerance.forManual());
+        verify(jobExecutor).executeManually(123456789L, FireTimeTolerance.forManual());
+    }
+    
+    @Test
+    void assertExecuteWhenManualTriggered() {
+        ElasticJobExecutor jobExecutor = mock(ElasticJobExecutor.class);
+        LiteJob liteJob = new LiteJob();
+        liteJob.setJobExecutor(jobExecutor);
+        liteJob.setManualTriggered(true);
+        liteJob.execute(null);
+        verify(jobExecutor).executeManually();
     }
     
     @Test
