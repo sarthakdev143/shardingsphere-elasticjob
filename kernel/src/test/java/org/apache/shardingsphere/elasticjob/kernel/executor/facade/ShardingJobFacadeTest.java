@@ -149,7 +149,7 @@ class ShardingJobFacadeTest {
     
     @Test
     void assertRegisterRunCompletedRegistersNothing() {
-        shardingJobFacade.registerRunCompleted("127.0.0.1");
+        shardingJobFacade.registerRunCompleted("127.0.0.1@-@0");
         verifyNoInteractions(configService, shardingService, executionContextService, executionService, failoverService, jobNodeStorage);
     }
     
@@ -906,7 +906,7 @@ class ShardingJobFacadeTest {
     @Test
     void assertMisfireIfRunning() {
         when(executionService.misfireIfHasRunningItems(Arrays.asList(0, 1))).thenReturn(true);
-        assertThat(shardingJobFacade.misfireIfRunning(Arrays.asList(0, 1)), is(true));
+        assertTrue(shardingJobFacade.misfireIfRunning(Arrays.asList(0, 1)));
     }
     
     @Test
@@ -914,13 +914,13 @@ class ShardingJobFacadeTest {
         when(configService.load(true)).thenReturn(JobConfiguration.newBuilder("test_job", 3).dependsOn("upstream_job").misfire(false).build());
         when(shardingService.isNeedSharding()).thenReturn(false);
         when(executionService.getMisfiredJobItems(Arrays.asList(0, 1))).thenReturn(Collections.singletonList(0));
-        assertThat(shardingJobFacade.isExecuteMisfired(Arrays.asList(0, 1)), is(true));
+        assertTrue(shardingJobFacade.isExecuteMisfired(Arrays.asList(0, 1)));
     }
     
     @Test
     void assertIsNotExecuteMisfiredForJobWithoutDependencyWhenMisfireIsDisabled() {
         when(configService.load(true)).thenReturn(JobConfiguration.newBuilder("test_job", 3).cron("0/1 * * * * ?").misfire(false).build());
-        assertThat(shardingJobFacade.isExecuteMisfired(Arrays.asList(0, 1)), is(false));
+        assertFalse(shardingJobFacade.isExecuteMisfired(Arrays.asList(0, 1)));
     }
     
     @Test
@@ -932,7 +932,7 @@ class ShardingJobFacadeTest {
     @Test
     void assertIsNeedSharding() {
         when(shardingService.isNeedSharding()).thenReturn(true);
-        assertThat(shardingJobFacade.isNeedSharding(), is(true));
+        assertTrue(shardingJobFacade.isNeedSharding());
     }
     
     @Test
@@ -1028,7 +1028,7 @@ class ShardingJobFacadeTest {
         JobShardingEvent actual = getPostedEvent(JobShardingEvent.class);
         assertThat(actual.getJobName(), is("test_job"));
         assertThat(actual.getShardingItemCount(), is(2));
-        assertThat(actual.isResharded(), is(true));
+        assertTrue(actual.isResharded());
     }
     
     @Test
@@ -1037,7 +1037,7 @@ class ShardingJobFacadeTest {
         when(shardingService.isNeedSharding()).thenReturn(false);
         prepareShardingContexts();
         shardingJobFacade.getShardingContexts();
-        assertThat(getPostedEvent(JobShardingEvent.class).isResharded(), is(false));
+        assertFalse(getPostedEvent(JobShardingEvent.class).isResharded());
     }
     
     @Test
@@ -1045,7 +1045,7 @@ class ShardingJobFacadeTest {
         prepareShardingContexts();
         shardingJobFacade.getShardingContexts();
         verify(shardingService, never()).isNeedSharding();
-        assertThat(getPostedEvent(JobShardingEvent.class).isResharded(), is(false));
+        assertFalse(getPostedEvent(JobShardingEvent.class).isResharded());
     }
     
     @Test
@@ -1054,7 +1054,7 @@ class ShardingJobFacadeTest {
         when(shardingService.isNeedSharding()).thenThrow(new IllegalStateException("registry center"));
         prepareShardingContexts();
         assertThat(shardingJobFacade.getShardingContexts().getShardingItemParameters().size(), is(2));
-        assertThat(getPostedEvent(JobShardingEvent.class).isResharded(), is(false));
+        assertFalse(getPostedEvent(JobShardingEvent.class).isResharded());
     }
     
     @Test
@@ -1066,7 +1066,7 @@ class ShardingJobFacadeTest {
         shardingJobFacade.getShardingContexts();
         JobShardingEvent actual = getPostedEvent(JobShardingEvent.class);
         assertThat(actual.getShardingItemCount(), is(1));
-        assertThat(actual.isResharded(), is(false));
+        assertFalse(actual.isResharded());
     }
     
     @Test
@@ -1101,7 +1101,7 @@ class ShardingJobFacadeTest {
         JobStateEvent actual = getPostedEvent(JobStateEvent.class);
         assertThat(actual.getJobName(), is("test_job"));
         assertThat(actual.getOnlineInstanceCount(), is(3));
-        assertThat(actual.isPaused(), is(true));
+        assertTrue(actual.isPaused());
     }
     
     @Test
@@ -1117,7 +1117,7 @@ class ShardingJobFacadeTest {
         }
         JobStateEvent actual = getPostedEvent(JobStateEvent.class);
         assertThat(actual.getOnlineInstanceCount(), is(1));
-        assertThat(actual.isPaused(), is(false));
+        assertFalse(actual.isPaused());
     }
     
     @Test
